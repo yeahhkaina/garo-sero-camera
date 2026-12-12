@@ -583,7 +583,8 @@
         </div>
       </section>
 
-      <div class="start-overlay" id="startOverlay">
+      <!-- 시작 카드는 기본으로 숨겨 두고, 카메라를 자동으로 못 켰을 때만 띄워요 -->
+      <div class="start-overlay" id="startOverlay" hidden>
         <div class="start-card">
           <div class="dual-icon" aria-hidden="true"><div class="rect-v"></div><div class="rect-h"></div></div>
           <h1 id="overlayTitle">한 번 찍으면, 가로·세로 둘 다 저장</h1>
@@ -1007,6 +1008,7 @@
         $("shutterBtn").disabled = true;
         $("startBtn").disabled = true;
         $("startBtn").textContent = "카메라 여는 중…";
+        if (state.source === "none") $("hint").textContent = "카메라를 켜는 중…";
         var wantAudio = needsAudio();
         var constraints = {
           video: {
@@ -1064,6 +1066,7 @@
         $("startBtn").disabled = false;
         if ($("startBtn").textContent === "카메라 여는 중…") $("startBtn").textContent = "카메라 켜기";
         $("shutterBtn").disabled = state.source === "none";
+        if (state.source === "none") $("hint").textContent = "찍을 때마다 가로·세로 두 파일이 자동 저장돼요";
         return ok;
       }
 
@@ -1530,6 +1533,9 @@
       });
       function openInfo() {
         var body =
+          '<div class="info-block"><h3>앱을 열면 바로 촬영할 수 있어요</h3>' +
+          '<p>이 앱은 열자마자 카메라를 켜요. 한 번 <strong>허용</strong>해 두면 다음부터는 아무 버튼 없이 바로 찍을 수 있어요.</p>' +
+          '<p class="muted">권한을 막았거나 카메라를 쓸 수 없을 때만 화면 가운데에 안내가 떠요. 그때는 <strong>다시 시도</strong>를 누르거나, 아래 <strong>테스트 화면으로 보기</strong>로 비율과 잘리는 위치만 먼저 확인할 수 있어요.</p></div>' +
           '<div class="info-block"><h3>저장된 파일이 어디로 가나요</h3>' +
           '<p>찍을 때마다 저장되는 파일은 <strong>휴대폰의 ‘내 파일’ 앱 &gt; 다운로드(Downloads) 폴더</strong>로 들어가요. 크롬의 다운로드 목록(⋮ &gt; 다운로드)에서도 보여요.</p>' +
           '<p class="muted">카메라 앱처럼 ‘갤러리·사진’ 앱에 바로 들어가지는 않아요. 삼성 ‘갤러리’는 다운로드 폴더를 기본으로 보여주지 않고, ‘구글 포토’도 기기 폴더 표시를 켜야 보여요. 사진 앱에 넣고 싶으면 내 파일에서 파일을 길게 눌러 <strong>공유 &gt; 갤러리(또는 사진)에 저장</strong>을 고르면 돼요.</p></div>' +
@@ -1542,9 +1548,15 @@
           '<p>촬영한 사진·영상은 <strong>이 휴대폰에만</strong> 저장돼요. 서버로 올리거나 다른 사람에게 보내지 않아요. 카메라 권한을 물으면 허용을 눌러 주세요.</p></div>';
         var foot = (installPrompt
           ? '<button type="button" class="foot-btn primary" id="installBtn">홈 화면에 추가</button>'
-          : "") + '<button type="button" class="foot-btn" id="infoClose">닫기</button>';
+          : "") +
+          '<button type="button" class="foot-btn" id="infoTest">테스트 화면으로 보기</button>' +
+          '<button type="button" class="foot-btn' + (installPrompt ? "" : " primary") + '" id="infoClose">닫기</button>';
         openSheet("저장 위치·도움말", "파일이 어디로 가는지, 처음 한 번 할 일", body, foot);
         $("infoClose").addEventListener("click", closeSheet);
+        $("infoTest").addEventListener("click", function () {
+          closeSheet();
+          startTest();
+        });
         if (installPrompt) {
           $("installBtn").addEventListener("click", function () {
             var p = installPrompt;
@@ -1574,6 +1586,18 @@
       updateCanvasSizes();
       updateLabels();
       window.__dualCam = { cropRect: cropRect, outputSize: outputSize, state: state };
+
+      /* ---------- 열자마자 카메라 켜기 ----------
+         시작 카드를 먼저 띄우지 않고 바로 카메라를 열어요. 권한이 이미 허용돼
+         있으면 아무 버튼 없이 촬영 화면으로 들어가고, 권한이 막혔거나
+         (NotAllowedError) 카메라가 없거나(NotFoundError) 열 수 없을 때만
+         cameraError()가 복구용 안내 카드를 띄워요. */
+      startCamera();
+
+      /* 뒤로 가기로 되살아난 페이지(bfcache)는 카메라가 끊겨 있으니 다시 켜요 */
+      window.addEventListener("pageshow", function (e) {
+        if (e.persisted && state.source !== "test") startCamera();
+      });
     </script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 /* 가로·세로 동시 촬영 — 오프라인용 캐시 (앱 껍데기만 저장해요) */
-var CACHE = "garo-sero-v1";
+var CACHE = "garo-sero-v2";
 var ASSETS = [
   "./",
   "./index.html",
