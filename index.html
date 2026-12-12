@@ -586,8 +586,8 @@
       <div class="start-overlay" id="startOverlay">
         <div class="start-card">
           <div class="dual-icon" aria-hidden="true"><div class="rect-v"></div><div class="rect-h"></div></div>
-          <h1>한 번 찍으면, 가로·세로 둘 다 저장</h1>
-          <p><strong>세로 9:16(릴스·쇼츠)</strong>과 <strong>가로 16:9(유튜브)</strong> 화면을 동시에 보면서 한 번에 찍어요. 찍을 때마다 <strong>가로·세로 두 파일이 바로 자동 저장</strong>되고, 저장 화면이나 미리보기가 떠서 막지 않아요. 비율은 각각 따로 바꿀 수 있어요.</p>
+          <h1 id="overlayTitle">한 번 찍으면, 가로·세로 둘 다 저장</h1>
+          <p id="overlayText"><strong>세로 9:16(릴스·쇼츠)</strong>과 <strong>가로 16:9(유튜브)</strong> 화면을 동시에 보면서 한 번에 찍어요. 찍을 때마다 <strong>가로·세로 두 파일이 바로 자동 저장</strong>되고, 저장 화면이나 미리보기가 떠서 막지 않아요. 비율은 각각 따로 바꿀 수 있어요.</p>
           <button type="button" class="btn-primary" id="startBtn">카메라 켜기</button>
           <button type="button" class="btn-ghost" id="testBtn">테스트 화면으로 먼저 보기</button>
           <button type="button" class="btn-ghost" id="infoBtnOverlay">저장 위치·도움말</button>
@@ -922,9 +922,10 @@
         videoEl.srcObject = null;
       }
       function showOverlay(title, text, note) {
-        $("overlayTitle").textContent = title;
-        $("overlayText").innerHTML = text;
-        $("overlayNote").innerHTML = note || "";
+        var t = $("overlayTitle"), b = $("overlayText"), n = $("overlayNote");
+        if (t) t.textContent = title;
+        if (b) b.innerHTML = text;
+        if (n) n.innerHTML = note || "";
         $("startOverlay").hidden = false;
       }
       function hideOverlay() { $("startOverlay").hidden = true; }
@@ -1050,12 +1051,20 @@
             return false;
           })
           .then(function (ok) {
-            state.busy = false;
-            $("startBtn").disabled = false;
-            if ($("startBtn").textContent === "카메라 여는 중…") $("startBtn").textContent = "카메라 켜기";
-            $("shutterBtn").disabled = state.source === "none";
-            return ok;
+            return finishStart(ok);
+          })
+          .catch(function () {
+            return finishStart(false);
           });
+      }
+
+      /* 카메라를 여는 과정이 어디서 막혀도 버튼과 셔터가 잠긴 채로 남지 않게 해요 */
+      function finishStart(ok) {
+        state.busy = false;
+        $("startBtn").disabled = false;
+        if ($("startBtn").textContent === "카메라 여는 중…") $("startBtn").textContent = "카메라 켜기";
+        $("shutterBtn").disabled = state.source === "none";
+        return ok;
       }
 
       function startTest() {
