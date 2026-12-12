@@ -954,12 +954,44 @@
           showOverlay("카메라를 열 수 없어요",
             "다른 앱이 카메라를 쓰고 있을 수 있어요. 그 앱을 닫고 다시 시도해 주세요.",
             "");
+        } else if (name === "TimeoutError") {
+          showOverlay("카메라 응답을 기다리다 멈췄어요",
+            "주소창 옆에 뜨는 <strong>카메라 허용 창</strong>이 안 보이면, 주소창의 자물쇠(또는 설정) 아이콘 &gt; 사이트 설정에서 카메라를 <strong>허용</strong>으로 바꾸고 다시 시도해 주세요.",
+            "휴대폰 설정에서 Chrome의 카메라 권한이 꺼져 있으면 그것도 켜 주세요.");
         } else {
           showOverlay("카메라를 켜지 못했어요",
             "잠시 뒤 다시 시도해 주세요. 계속 안 되면 브라우저를 바꿔서 열어 보세요.",
             "");
         }
         $("startBtn").textContent = "다시 시도";
+      }
+
+      /* 권한 창을 놓췄을 때 화면이 영원히 잠기는 걸 막으려고 제한 시간을 둬요 */
+      function withTimeout(promise, ms) {
+        return new Promise(function (resolve, reject) {
+          var done = false;
+          var timer = setTimeout(function () {
+            if (done) return;
+            done = true;
+            var e = new Error("timeout");
+            e.name = "TimeoutError";
+            reject(e);
+          }, ms);
+          promise.then(function (value) {
+            if (done) {
+              try { value.getTracks().forEach(function (tr) { tr.stop(); }); } catch (err) {}
+              return;
+            }
+            done = true;
+            clearTimeout(timer);
+            resolve(value);
+          }, function (err) {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
       }
 
       function startCamera() {
@@ -985,7 +1017,7 @@
           audio: wantAudio ? { echoCancellation: true, noiseSuppression: true } : false
         };
         function attempt(c) { return navigator.mediaDevices.getUserMedia(c); }
-        return attempt(constraints)
+        return withTimeout(attempt(constraints), 20000)
           .catch(function (err) {
             if (err && (err.name === "OverconstrainedError" || err.name === "NotFoundError")) {
               return attempt({ video: true, audio: wantAudio });
