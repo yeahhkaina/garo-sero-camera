@@ -267,7 +267,7 @@
       /* ---------- 다운로드 허용 안내 (한 번만) ---------- */
       .notice {
         position: fixed;
-        top: calc(62px + env(safe-area-inset-top, 0px));
+        bottom: calc(112px + var(--safe-bottom));
         left: 50%;
         transform: translateX(-50%);
         z-index: 40;
@@ -1254,9 +1254,11 @@
       }
       function showDownloadNotice() {
         if (noticeSeen()) return;
+        clearTimeout(toastTimer);
+        $("toast").classList.remove("show");
         $("dlNotice").classList.add("show");
         markNoticeSeen();
-        setTimeout(function () { $("dlNotice").classList.remove("show"); }, 12000);
+        setTimeout(function () { $("dlNotice").classList.remove("show"); }, 14000);
       }
       $("dlNoticeClose").addEventListener("click", function () {
         $("dlNotice").classList.remove("show");
@@ -1274,7 +1276,11 @@
         var badge = $("galleryBadge");
         badge.textContent = state.savings;
         badge.style.display = "grid";
-        toast((pair.kind === "photo" ? "사진" : "영상") + " 세로·가로 저장 중 (" + state.savings + "쌍)", 1500);
+        // 처음 두 파일이 나가는 순간에는 토스트 대신 '여러 파일 허용' 안내를 띄워요
+        var firstTime = !noticeSeen();
+        if (!firstTime) {
+          toast((pair.kind === "photo" ? "사진" : "영상") + " 세로·가로 저장 중 (" + state.savings + "쌍)", 1500);
+        }
         showDownloadNotice();
       }
 
