@@ -172,7 +172,7 @@
       .pane-v .chips button[aria-pressed="true"] { background: var(--v-accent); border-color: var(--v-accent); color: #fff; }
       .pane-h .chips button[aria-pressed="true"] { background: var(--h-accent); border-color: var(--h-accent); color: #06222f; }
 
-      .frame-wrap { flex: 1 1 auto; min-height: 0; position: relative; }
+      .frame-wrap { flex: 1 1 auto; min-height: 0; position: relative; touch-action: none; }
       .frame {
         position: absolute;
         left: 50%; top: 50%;
@@ -293,32 +293,44 @@
       }
       .notice .n-x svg { width: 14px; height: 14px; }
 
-      /* ---------- 확대 (1×·2×·3×) ---------- */
+      /* ---------- 확대 (핀치 줌 배율 배지) ---------- */
       .zoom-bar {
         flex: 0 0 auto;
         display: flex;
         justify-content: center;
         padding: 6px 16px 0;
+        min-height: 42px;
       }
-      .zoom-pill {
-        display: flex;
-        gap: 2px;
-        padding: 3px;
+      .zoom-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-width: 68px;
+        height: 36px;
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: 999px;
         background: rgba(22, 22, 28, 0.92);
         border: 1px solid var(--line);
-        border-radius: 999px;
-      }
-      .zoom-pill button {
-        min-width: 60px;
-        height: 44px;
-        border-radius: 999px;
-        font-size: 14.5px;
+        color: var(--text);
+        font-size: 14px;
         font-weight: 700;
-        color: var(--muted);
         font-variant-numeric: tabular-nums;
-        transition: background 0.15s, color 0.15s;
+        transition: background 0.15s, color 0.15s, border-color 0.15s;
       }
-      .zoom-pill button[aria-pressed="true"] { background: #f5f5f7; color: #111; }
+      .zoom-badge .zoom-reset {
+        display: none;
+        font-size: 15px;
+        line-height: 1;
+        font-weight: 600;
+      }
+      .zoom-badge.zoomed {
+        background: #f5f5f7;
+        border-color: #f5f5f7;
+        color: #111;
+      }
+      .zoom-badge.zoomed .zoom-reset { display: inline; }
 
       /* ---------- 하단 컨트롤 ---------- */
       .hint {
@@ -519,14 +531,13 @@
         .shutter .inner { width: 46px; height: 46px; }
         .controls { padding-bottom: calc(8px + var(--safe-bottom)); }
         .pane-head { height: 38px; }
-        .zoom-bar { padding: 2px 16px 0; }
-        .zoom-pill button { min-width: 52px; height: 34px; font-size: 13.5px; }
+        .zoom-bar { padding: 2px 16px 0; min-height: 38px; }
+        .zoom-badge { height: 34px; min-height: 34px; font-size: 13px; }
       }
       @media (max-width: 420px) {
         .pane-label .meta { display: none; }
         .chips button { min-width: 46px; padding: 0 8px; font-size: 13px; }
         .segmented button { min-width: 56px; }
-        .zoom-pill button { min-width: 54px; }
       }
       @media (prefers-reduced-motion: reduce) {
         .rec-dot { animation: none; }
@@ -629,12 +640,11 @@
 
     <p class="hint" id="hint">찍을 때마다 가로·세로 두 파일이 자동 저장돼요</p>
 
-    <div class="zoom-bar lock-while-rec" id="zoomBar" role="group" aria-label="확대 배율">
-      <div class="zoom-pill">
-        <button type="button" data-zoom="1" aria-pressed="true" aria-label="1배, 원래 화면">1×</button>
-        <button type="button" data-zoom="2" aria-pressed="false" aria-label="2배 확대">2×</button>
-        <button type="button" data-zoom="3" aria-pressed="false" aria-label="3배 확대">3×</button>
-      </div>
+    <div class="zoom-bar lock-while-rec" id="zoomBar">
+      <button type="button" class="zoom-badge" id="zoomBadge" aria-label="현재 1.0배, 미리보기를 두 손가락으로 벌리면 확대">
+        <span id="zoomBadgeValue">1.0×</span>
+        <span class="zoom-reset" aria-hidden="true">↺</span>
+      </button>
     </div>
 
     <footer class="controls">
@@ -716,7 +726,7 @@
         grid: true,
         ratioIdx: { v: 0, h: 0 },
         focus: { v: { x: 0.5, y: 0.5 }, h: { x: 0.5, y: 0.5 } },
-        zoom: 1,           // 고른 배율 (1·2·3)
+        zoom: 1,           // 핀치로 고른 배율 (1.0 ~ 5.0)
         hwZoom: 1,         // 카메라 렌즈가 실제로 당긴 배율
         hwTrack: null,     // hwZoom을 건 트랙 (카메라를 바꾸면 새 트랙은 1배부터)
         zoomDigital: 1,    // 잘라내기를 좁혀서 채운 나머지 배율
@@ -935,78 +945,143 @@
       }
       requestAnimationFrame(drawLoop);
 
-      /* ---------- 확대 (1× · 2× · 3×) ----------
+      /* ---------- 확대 (핀치 줌) ----------
          배율은 두 겹으로 맞춰요.
          ① 카메라가 렌즈 확대를 지원하면 그걸 먼저 씀 (화질이 가장 좋아요)
          ② 렌즈로 못 채우는 나머지는 자르기를 좁혀 화면 확대(디지털)로 채움
-         두 배율의 곱이 고른 배율이 되므로, 미리보기에서 보이는 그대로 찍혀요. */
+         두 배율의 곱이 고른 배율이 되므로, 미리보기에서 보이는 그대로 찍혀요.
+         배율은 1.0× ~ 5.0×까지 연속으로 바꿀 수 있어요. */
+      var ZOOM_MIN = 1;
+      var ZOOM_MAX = 5;
+      function clampZoom(z) {
+        if (typeof z !== "number" || !isFinite(z)) z = ZOOM_MIN;
+        return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+      }
+      function zoomText(z) {
+        return (Math.round(z * 10) / 10).toFixed(1) + "×";
+      }
       function zoomCapsOf(track) {
         if (!track || typeof track.getCapabilities !== "function") return null;
         var caps = null;
         try { caps = track.getCapabilities(); } catch (e) { return null; }
         var z = caps && caps.zoom;
         if (!z || typeof z.max !== "number" || z.max <= 1.01) return null;
-        return { min: typeof z.min === "number" ? z.min : 1, max: z.max };
+        return {
+          min: typeof z.min === "number" ? z.min : 1,
+          max: z.max,
+          step: (typeof z.step === "number" && z.step > 0) ? z.step : 0
+        };
       }
       function syncZoomUI() {
-        var btns = $("zoomBar").querySelectorAll("[data-zoom]");
-        for (var i = 0; i < btns.length; i++) {
-          btns[i].setAttribute("aria-pressed", Number(btns[i].getAttribute("data-zoom")) === state.zoom ? "true" : "false");
+        var z = clampZoom(state.zoom);
+        var badge = $("zoomBadge");
+        var value = $("zoomBadgeValue");
+        if (value) value.textContent = zoomText(z);
+        if (badge) {
+          var zoomed = z > ZOOM_MIN + 0.001;
+          badge.classList.toggle("zoomed", zoomed);
+          badge.setAttribute("aria-label", zoomed
+            ? "현재 " + zoomText(z) + ", 눌러서 1.0배로 되돌리기"
+            : "현재 1.0배, 미리보기를 두 손가락으로 벌리면 확대");
         }
       }
-      var zoomSeq = 0;            // 빠르게 여러 번 눌러도 마지막 배율만 반영
+      var zoomSeq = 0;            // 빠르게 바뀌어도 마지막 배율만 반영
+      var hwZoomApplying = false; // 렌즈 확대 요청이 진행 중인지
+      var hwZoomQueued = false;   // 진행 중에 배율이 또 바뀌었는지
       var zoomNoteShown = false;  // '화면 확대' 안내는 한 번만
       function applyZoom() {
-        var want = state.zoom;
+        var want = clampZoom(state.zoom);
         var seq = ++zoomSeq;
         var track = (state.source === "camera" && state.stream) ? state.stream.getVideoTracks()[0] : null;
         var prevHw = state.hwTrack === track ? state.hwZoom : 1;
         state.hwTrack = track || null;
-
-        // 기본은 '전부 화면 확대'로 두고, 렌즈 확대가 되면 그만큼 디지털을 덜어요
-        state.hwZoom = 1;
-        state.zoomDigital = want;
         syncZoomUI();
 
-        if (want <= 1 && prevHw <= 1) return Promise.resolve(1); // 이미 1배 — 트랙은 건드리지 않아요
+        // 미리보기(디지털) 배율은 지금 렌즈가 당겨 둔 배율 기준으로 즉시 맞춰요.
+        // 핀치 중에는 렌즈 응답을 기다리지 않고 화면이 먼저 부드럽게 따라와요.
+        state.zoomDigital = Math.max(1, want / Math.max(1, prevHw));
+
+        // 1배로 돌아왔고 렌즈도 1배면 트랙은 건드리지 않아요
+        if (want <= 1.001 && prevHw <= 1.001) {
+          state.hwZoom = 1;
+          state.zoomDigital = 1;
+          return Promise.resolve(1);
+        }
+
         var caps = zoomCapsOf(track);
         if (!caps) {
-          if (want > 1 && state.source === "camera" && !zoomNoteShown) {
+          state.hwZoom = 1;
+          state.zoomDigital = want;
+          if (want > 1.001 && state.source === "camera" && !zoomNoteShown) {
             zoomNoteShown = true;
-            toast("이 폰 카메라는 화면을 키워서 " + want + "배를 보여줘요 — 찍히는 결과도 같은 화면이에요", 3400);
+            toast("이 폰 카메라는 화면을 키워서 " + zoomText(want) + "를 보여줘요 — 찍히는 결과도 같은 화면이에요", 3400);
           }
           return Promise.resolve(1);
         }
+
         var target = Math.min(caps.max, Math.max(caps.min, want));
-        if (target > want) {   // 최소 배율이 1보다 큰 기기: 더 넓힐 수는 없어요
+        if (caps.step) {
+          target = caps.min + Math.round((target - caps.min) / caps.step) * caps.step;
+          if (target > caps.max) target = caps.max;
+        }
+        if (target > want + 0.001) {   // 최소 배율이 1보다 큰 기기: 더 넓힐 수는 없어요
+          state.hwZoom = 1;
+          state.zoomDigital = want;
           return Promise.resolve(1);
         }
+        // 렌즈 제약은 한 번에 하나씩만 보내고, 그사이 배율이 또 바뀌면 마지막 것으로 다시 맞춰요
+        if (hwZoomApplying) { hwZoomQueued = true; return Promise.resolve(state.hwZoom); }
+        hwZoomApplying = true;
         return track.applyConstraints({ advanced: [{ zoom: target }] }).then(function () {
           var got = target;
           try {
             var s = track.getSettings ? track.getSettings() : null;
             if (s && typeof s.zoom === "number" && s.zoom > 0) got = s.zoom;
           } catch (e) {}
-          if (got > want) got = want;
-          if (seq !== zoomSeq) return got;   // 그사이 다른 배율을 눌렀어요
-          state.hwZoom = got;
-          state.zoomDigital = Math.max(1, want / got);
-          if (state.zoomDigital > 1.02 && want > 1 && !zoomNoteShown) {
-            zoomNoteShown = true;
-            toast("이 폰은 렌즈로 " + (Math.round(got * 10) / 10) + "배까지 당기고, 나머지는 화면으로 키워요", 3400);
+          if (state.hwTrack === track) {
+            if (seq === zoomSeq && got > want) got = want;
+            state.hwZoom = Math.max(1, got);
+            if (seq === zoomSeq) {
+              state.zoomDigital = Math.max(1, want / state.hwZoom);
+              if (state.zoomDigital > 1.02 && want > 1.001 && !zoomNoteShown) {
+                zoomNoteShown = true;
+                toast("이 폰은 렌즈로 " + zoomText(got) + "까지 당기고, 나머지는 화면으로 키워요", 3400);
+              }
+            } else {
+              // 그사이 배율이 또 바뀌었어요: 실제로 걸린 렌즈 배율만 기억해 두고 최신 배율로 다시 맞춰요
+              state.zoomDigital = Math.max(1, clampZoom(state.zoom) / state.hwZoom);
+              syncZoomUI();
+            }
           }
           return got;
         }).catch(function () {
-          return 1;            // 렌즈 확대가 거절되면 화면 확대로 그대로 써요
+          if (seq === zoomSeq) {  // 렌즈 확대가 거절되면 화면 확대로 그대로 써요
+            state.hwZoom = 1;
+            state.zoomDigital = want;
+          }
+          return 1;
+        }).then(function (got) {
+          hwZoomApplying = false;
+          if (hwZoomQueued) {
+            hwZoomQueued = false;
+            applyZoom();   // 진행 중에 바뀐 최신 배율로 다시 맞춰요
+          }
+          return got;
         });
       }
       function setZoom(level) {
         if (state.recording) return;
-        state.zoom = level;
+        state.zoom = clampZoom(level);
         applyZoom();
       }
-      Array.prototype.forEach.call($("zoomBar").querySelectorAll("[data-zoom]"), function (btn) {
-        btn.addEventListener("click", function () { setZoom(Number(btn.getAttribute("data-zoom"))); });
+      $("zoomBadge").addEventListener("click", function () {
+        if (state.recording) return;
+        if (state.zoom > ZOOM_MIN + 0.001) {
+          setZoom(ZOOM_MIN);
+          toast("배율을 1.0×로 되돌렸어요");
+        } else {
+          toast("미리보기 위에서 두 손가락을 벌리면 확대, 오므리면 축소돼요", 3000);
+        }
       });
 
       /* ---------- 카메라 ---------- */
@@ -1064,7 +1139,7 @@
         updateLabels();
         if (src !== "none" && !state.hintShown) {
           state.hintShown = true;
-          toast("미리보기를 끌면 잘리는 위치를 옮길 수 있어요", 3200);
+          toast("미리보기를 끌면 위치를 옮기고, 두 손가락으로 벌리거나 오므리면 확대·축소돼요", 3600);
         }
       }
 
@@ -1261,23 +1336,88 @@
       $("camBtn").addEventListener("click", startCamera);
       $("testBtn").addEventListener("click", startTest);
 
-      /* ---------- 미리보기 끌어서 크롭 위치 옮기기 ---------- */
+      /* ---------- 미리보기: 한 손가락 끌어서 위치 이동 · 두 손가락 핀치 확대 ----------
+         두 손가락 사이 거리가 벌어진 비율만큼 배율을 연속으로 바꿔요.
+         핀치 중에는 위치 이동(끌기)과 두 번 누르기를 막아 오작동을 없애요. */
+      var PINCH_MIN_SPAN = 24;
       ["v", "h"].forEach(function (o) {
+        var wrap = panes[o].wrap;
         var frame = panes[o].frame;
-        var drag = null;
-        frame.addEventListener("pointerdown", function (e) {
+        var pointers = {};   // 지금 이 미리보기에 닿아 있는 손가락 (pointerId → {x, y})
+        var drag = null;     // 한 손가락 끌기
+        var pinch = null;    // 두 손가락 핀치 {ids, startDist, startZoom}
+        var lastPinchAt = 0;
+
+        function pointerIds() {
+          var ids = [];
+          for (var id in pointers) if (Object.prototype.hasOwnProperty.call(pointers, id)) ids.push(id);
+          return ids;
+        }
+        function spanOf(a, b) {
+          var dx = pointers[a].x - pointers[b].x, dy = pointers[a].y - pointers[b].y;
+          return Math.sqrt(dx * dx + dy * dy);
+        }
+        function beginPinch() {
+          drag = null;
+          var ids = pointerIds();
+          if (ids.length < 2) { pinch = null; return; }
+          pinch = { ids: [ids[0], ids[1]], startDist: spanOf(ids[0], ids[1]), startZoom: state.zoom };
+          lastPinchAt = Date.now();
+        }
+        function endPinch() {
+          if (pinch) lastPinchAt = Date.now();
+          pinch = null;
+        }
+
+        wrap.addEventListener("pointerdown", function (e) {
           if (state.source === "none") return;
-          drag = { x: e.clientX, y: e.clientY };
-          frame.setPointerCapture(e.pointerId);
+          pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+          try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
+          var ids = pointerIds();
+          if (ids.length === 1) {
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          } else if (ids.length === 2) {
+            beginPinch();
+          } else {
+            drag = null;
+          }
+          if (ids.length >= 2 && e.cancelable) e.preventDefault();
         });
-        frame.addEventListener("pointermove", function (e) {
-          if (!drag) return;
+
+        wrap.addEventListener("pointermove", function (e) {
+          if (!pointers[e.pointerId]) return;
+          pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+          var ids = pointerIds();
+
+          if (ids.length >= 2) {
+            if (pinch && (ids.indexOf(pinch.ids[0]) < 0 || ids.indexOf(pinch.ids[1]) < 0)) endPinch();
+            if (!pinch) beginPinch();
+            if (pinch && pinch.startDist < PINCH_MIN_SPAN && spanOf(pinch.ids[0], pinch.ids[1]) >= PINCH_MIN_SPAN) {
+              beginPinch();   // 너무 가깝게 시작했으면 이제부터 거리를 재요
+            }
+            if (pinch && pinch.startDist >= PINCH_MIN_SPAN && !state.recording) {
+              var d = spanOf(pinch.ids[0], pinch.ids[1]);
+              var z = clampZoom(pinch.startZoom * (d / pinch.startDist));
+              if (z < ZOOM_MIN + 0.05) z = ZOOM_MIN;   // 양 끝은 딱 1.0× / 5.0×로 붙여요
+              if (z > ZOOM_MAX - 0.05) z = ZOOM_MAX;
+              z = Math.round(z * 100) / 100;
+              if (Math.abs(z - state.zoom) >= 0.005) {
+                state.zoom = z;
+                applyZoom();
+              }
+            }
+            if (e.cancelable) e.preventDefault();
+            return;
+          }
+
+          // 한 손가락 끌기: 잘리는 위치를 옮겨요 (핀치 직후 남은 손가락은 끌지 않아요)
+          if (!drag || drag.id !== e.pointerId) return;
           var src = sourceSize();
           if (!src) return;
           var crop = zoomRect(src.w, src.h, arOf(o), state.focus[o]);
           var rect = frame.getBoundingClientRect();
           var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-          drag = { x: e.clientX, y: e.clientY };
+          drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
           var overflowX = src.w - crop.w, overflowY = src.h - crop.h;
           if (overflowX > 1 && rect.width > 0) {
             state.focus[o].x = clamp01(state.focus[o].x - (dx / rect.width * crop.w) / overflowX);
@@ -1286,10 +1426,34 @@
             state.focus[o].y = clamp01(state.focus[o].y - (dy / rect.height * crop.h) / overflowY);
           }
         });
-        function endDrag() { drag = null; }
-        frame.addEventListener("pointerup", endDrag);
-        frame.addEventListener("pointercancel", endDrag);
-        frame.addEventListener("dblclick", function () {
+
+        function pointerEnd(e) {
+          if (pointers[e.pointerId]) delete pointers[e.pointerId];
+          try { wrap.releasePointerCapture(e.pointerId); } catch (err) {}
+          var ids = pointerIds();
+          if (ids.length < 2) endPinch();
+          if (ids.length === 1) {
+            drag = null;   // 핀치 뒤에 남은 손가락으로 바로 끌지 않아요
+          } else if (ids.length === 0) {
+            drag = null;
+          } else {
+            beginPinch();
+          }
+          if (drag && drag.id === e.pointerId) drag = null;
+        }
+        wrap.addEventListener("pointerup", pointerEnd);
+        wrap.addEventListener("pointercancel", pointerEnd);
+
+        // 브라우저 자체의 페이지 확대(핀치)를 막아요
+        ["gesturestart", "gesturechange", "gestureend"].forEach(function (type) {
+          wrap.addEventListener(type, function (e) { e.preventDefault(); }, { passive: false });
+        });
+        wrap.addEventListener("touchmove", function (e) {
+          if (e.touches && e.touches.length >= 2 && e.cancelable) e.preventDefault();
+        }, { passive: false });
+
+        wrap.addEventListener("dblclick", function () {
+          if (Date.now() - lastPinchAt < 500) return;
           state.focus[o] = { x: 0.5, y: 0.5 };
           toast((o === "v" ? "세로" : "가로") + " 화면을 가운데로 맞췄어요");
         });
@@ -1669,9 +1833,9 @@
           '<p class="muted">카메라 앱처럼 ‘갤러리·사진’ 앱에 바로 들어가지는 않아요. 삼성 ‘갤러리’는 다운로드 폴더를 기본으로 보여주지 않고, ‘구글 포토’도 기기 폴더 표시를 켜야 보여요. 사진 앱에 넣고 싶으면 내 파일에서 파일을 길게 눌러 <strong>공유 &gt; 갤러리(또는 사진)에 저장</strong>을 고르면 돼요.</p></div>' +
           '<div class="info-block"><h3>두 파일이 한 번에 저장될 때</h3>' +
           '<p>크롬이 처음 한 번 <strong>“여러 파일 다운로드 허용”</strong>을 물어요. <strong>허용</strong>을 누르면 다음부터는 묻지 않고 두 파일이 저장돼요. 막았다면 크롬 ⋮ &gt; 설정 &gt; 사이트 설정 &gt; 다운로드에서 이 주소를 허용으로 바꾸거나, 왼쪽 아래 ‘저장 기록’에서 <strong>다시 저장</strong>을 눌러 주세요.</p></div>' +
-          '<div class="info-block"><h3>확대 (1× · 2× · 3×)</h3>' +
-          '<p>셔터 위의 <strong>1× · 2× · 3×</strong>를 누르면 미리보기가 그만큼 당겨져요. 사진·영상 모두 <strong>화면에서 보이는 그대로</strong> 찍히고, 미리보기를 끌어서 당길 위치도 바꿀 수 있어요.</p>' +
-          '<p class="muted">카메라가 렌즈 확대를 지원하면 렌즈로 먼저 당기고, 남는 배율은 화면을 키워서 맞춰요. 화면 확대는 그만큼 조금 부드럽게 보여요. 녹화 중에는 배율을 바꿀 수 없어요.</p></div>' +
+          '<div class="info-block"><h3>확대 (두 손가락 핀치)</h3>' +
+          '<p>미리보기 위에서 <strong>두 손가락을 벌리면 확대, 오므리면 축소</strong>돼요(1.0× ~ 5.0×, 0.1× 단위 표시). 셔터 위의 <strong>배율 배지</strong>를 누르면 바로 1.0×로 돌아가요.</p>' +
+          '<p class="muted">사진·영상 모두 <strong>화면에서 보이는 그대로</strong> 찍혀요. 카메라가 렌즈 확대를 지원하면 렌즈로 먼저 당기고, 남는 배율은 화면을 키워서 맞춰요. 화면 확대는 그만큼 조금 부드럽게 보여요. 한 손가락으로 끌면 당길 위치를 옮기고, 두 번 누르면 가운데로 맞춰요. 녹화 중에는 배율을 바꿀 수 없어요.</p></div>' +
           '<div class="info-block"><h3>인터넷 없이 쓰기 (홈 화면에 추가)</h3>' +
           '<p>이 앱은 한 번 열어 두면 인터넷 없이도 열려요. 크롬 ⋮ &gt; <strong>홈 화면에 추가</strong>로 아이콘을 만들어 두면, 비행기 모드에서도 그 아이콘으로 바로 켜서 찍을 수 있어요.</p>' +
           '<p class="muted">준비: ① 인터넷이 될 때 이 주소를 한 번 연다 ② 홈 화면에 추가한다. 이 두 가지면 되고, 첫 준비 뒤로는 오프라인에서도 촬영·저장이 돼요. 앱을 새 버전으로 바꾸면 한 번은 인터넷으로 열어 갱신해 주세요.</p></div>' +
@@ -1716,7 +1880,8 @@
       fitAll();
       updateCanvasSizes();
       updateLabels();
-      window.__dualCam = { cropRect: cropRect, zoomRect: zoomRect, outputSize: outputSize, state: state, setZoom: setZoom, applyZoom: applyZoom };
+      syncZoomUI();
+      window.__dualCam = { cropRect: cropRect, zoomRect: zoomRect, outputSize: outputSize, state: state, setZoom: setZoom, applyZoom: applyZoom, zoomText: zoomText, ZOOM_MIN: ZOOM_MIN, ZOOM_MAX: ZOOM_MAX };
 
       /* ---------- 열자마자 카메라 켜기 ----------
          시작 카드를 먼저 띄우지 않고 바로 카메라를 열어요. 권한이 이미 허용돼
